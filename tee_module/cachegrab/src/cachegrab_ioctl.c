@@ -30,24 +30,24 @@
 #include "scope.h"
 #include "probe_types.h"
 
-enum probe_type get_probe_type(enum arg_probe_type p)
+enum cg_probe_type get_probe_type(enum arg_probe_type p)
 {
 	switch (p) {
 	case ARG_PROBE_TYPE_L1D:
-		return PROBE_TYPE_L1D;
+		return CG_PROBE_TYPE_L1D;
 	case ARG_PROBE_TYPE_L1I:
-		return PROBE_TYPE_L1I;
+		return CG_PROBE_TYPE_L1I;
 	case ARG_PROBE_TYPE_BTB:
-		return PROBE_TYPE_BTB;
+		return CG_PROBE_TYPE_BTB;
 	default:
-		return PROBE_TYPE_UNKNOWN;
+		return CG_PROBE_TYPE_UNKNOWN;
 	}
 }
 
 long probe_attach_ioctl(void __user * p)
 {
 	struct arg_probe_attach arg;
-	enum probe_type type;
+	enum cg_probe_type type;
 	struct cache_shape shape;
 
 	if (copy_from_user(&arg, p, sizeof(arg)) != 0)
@@ -63,7 +63,7 @@ long probe_attach_ioctl(void __user * p)
 
 long probe_detach_ioctl(void __user * p)
 {
-	enum probe_type type;
+	enum cg_probe_type type;
 	struct arg_probe_configure arg;
 	if (copy_from_user(&arg, p, sizeof(arg)) != 0)
 		return CG_PERM;
@@ -113,7 +113,7 @@ long probe_get_config_ioctl(void __user * p)
 long probe_configure_ioctl(void __user * p)
 {
 	int err;
-	enum probe_type type;
+	enum cg_probe_type type;
 	struct probe_config cfg;
 
 	struct arg_probe_configure arg;

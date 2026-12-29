@@ -50,11 +50,11 @@
 struct probe;
 typedef void (*probe_func) (u64 *, struct probe *);
 
-enum probe_type {
-	PROBE_TYPE_UNKNOWN,
-	PROBE_TYPE_L1D,
-	PROBE_TYPE_L1I,
-	PROBE_TYPE_BTB,
+enum cg_probe_type {
+	CG_PROBE_TYPE_UNKNOWN,
+	CG_PROBE_TYPE_L1D,
+	CG_PROBE_TYPE_L1I,
+	CG_PROBE_TYPE_BTB,
 };
 
 /**
@@ -98,7 +98,7 @@ struct probe {
 
 	unsigned int set_offset;
 	struct perf_event *pevent;
-	enum probe_type type;
+	enum cg_probe_type type;
 };
 
 /**

@@ -271,7 +271,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: tee_probe.ko
-        path: $GITHUB_WORKSPACE/tee_module/tee_probe.ko
+        path: tee_module/tee_probe.ko
 
     - name: Compile cachegrab module
       run: |
@@ -286,7 +286,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: cachegrab.ko
-        path: $GITHUB_WORKSPACE/tee_module/cachegrab/cachegrab.ko
+        path: tee_module/cachegrab/cachegrab.ko
 
     - name: Make Anykernel3
       if: env.CHECK_FILE_IS_OK == 'true'

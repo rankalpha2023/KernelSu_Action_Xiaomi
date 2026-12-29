@@ -112,7 +112,7 @@ void scope_destroy()
 	s.created = false;
 }
 
-enum CGState scope_attach_probe(enum probe_type t, struct cache_shape *sh)
+enum CGState scope_attach_probe(enum cg_probe_type t, struct cache_shape *sh)
 {
 	int ret;
 
@@ -122,13 +122,13 @@ enum CGState scope_attach_probe(enum probe_type t, struct cache_shape *sh)
 	}
 
 	switch (t) {
-	case PROBE_TYPE_L1D:
+	case CG_PROBE_TYPE_L1D:
 		ret = probe_l1d_attach(&s.l1d_probe, s.target_cpu, sh);
 		break;
-	case PROBE_TYPE_L1I:
+	case CG_PROBE_TYPE_L1I:
 		ret = probe_l1i_attach(&s.l1i_probe, s.target_cpu, sh);
 		break;
-	case PROBE_TYPE_BTB:
+	case CG_PROBE_TYPE_BTB:
 		ret = probe_btb_attach(&s.btb_probe, s.target_cpu, sh);
 		break;
 	default:
@@ -145,7 +145,7 @@ enum CGState scope_attach_probe(enum probe_type t, struct cache_shape *sh)
 	return ret;
 }
 
-void scope_detach_probe(enum probe_type type)
+void scope_detach_probe(enum cg_probe_type type)
 {
 	if (!s.created) {
 		INFO("Scope not created.");
@@ -153,13 +153,13 @@ void scope_detach_probe(enum probe_type type)
 	}
 
 	switch (type) {
-	case PROBE_TYPE_L1D:
+	case CG_PROBE_TYPE_L1D:
 		probe_l1d_detach(&s.l1d_probe);
 		break;
-	case PROBE_TYPE_L1I:
+	case CG_PROBE_TYPE_L1I:
 		probe_l1i_detach(&s.l1i_probe);
 		break;
-	case PROBE_TYPE_BTB:
+	case CG_PROBE_TYPE_BTB:
 		probe_btb_detach(&s.btb_probe);
 		break;
 	default:
@@ -169,7 +169,7 @@ void scope_detach_probe(enum probe_type type)
 	INFO("Detached");
 }
 
-struct probe *scope_get_probe(enum probe_type type)
+struct probe *scope_get_probe(enum cg_probe_type type)
 {
 	struct probe *ret = NULL;
 
@@ -179,13 +179,13 @@ struct probe *scope_get_probe(enum probe_type type)
 	}
 
 	switch (type) {
-	case PROBE_TYPE_L1D:
+	case CG_PROBE_TYPE_L1D:
 		ret = (struct probe *)&s.l1d_probe;
 		break;
-	case PROBE_TYPE_L1I:
+	case CG_PROBE_TYPE_L1I:
 		ret = (struct probe *)&s.l1i_probe;
 		break;
-	case PROBE_TYPE_BTB:
+	case CG_PROBE_TYPE_BTB:
 		ret = (struct probe *)&s.btb_probe;
 		break;
 	default:
@@ -196,7 +196,7 @@ struct probe *scope_get_probe(enum probe_type type)
 	return is_probe_attached(ret) ? ret : NULL;
 }
 
-int scope_configure_probe(enum probe_type type, struct probe_config *cfg)
+int scope_configure_probe(enum cg_probe_type type, struct probe_config *cfg)
 {
 	int ret;
 
@@ -206,13 +206,13 @@ int scope_configure_probe(enum probe_type type, struct probe_config *cfg)
 	}
 
 	switch (type) {
-	case PROBE_TYPE_L1D:
+	case CG_PROBE_TYPE_L1D:
 		ret = probe_l1d_configure(&s.l1d_probe, cfg);
 		break;
-	case PROBE_TYPE_L1I:
+	case CG_PROBE_TYPE_L1I:
 		ret = probe_l1i_configure(&s.l1i_probe, cfg);
 		break;
-	case PROBE_TYPE_BTB:
+	case CG_PROBE_TYPE_BTB:
 		ret = probe_btb_configure(&s.btb_probe, cfg);
 		break;
 	default:

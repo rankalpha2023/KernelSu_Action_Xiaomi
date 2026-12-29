@@ -107,7 +107,7 @@ void scope_destroy(void);
  * @param shape The shape of the cache being attached to.
  * @return CG_OK if successful, error otherwise.
  */
-enum CGState scope_attach_probe(enum probe_type t, struct cache_shape *sh);
+enum CGState scope_attach_probe(enum cg_probe_type t, struct cache_shape *sh);
 
 /**
  * "Detaches" one of the probes from the scope.
@@ -117,7 +117,7 @@ enum CGState scope_attach_probe(enum probe_type t, struct cache_shape *sh);
  *
  * @param type Which probe type to attach.
  */
-void scope_detach_probe(enum probe_type type);
+void scope_detach_probe(enum cg_probe_type type);
 
 /**
  * Gets the scope by the specified type.
@@ -125,7 +125,7 @@ void scope_detach_probe(enum probe_type type);
  * @return A pointer to the probe of the given type if one is attached,
  *         otherwise NULL.
  */
-struct probe *scope_get_probe(enum probe_type type);
+struct probe *scope_get_probe(enum cg_probe_type type);
 
 /**
  * Configures one of the probes on the scope.
@@ -134,7 +134,7 @@ struct probe *scope_get_probe(enum probe_type type);
  * @param cfg The configuration to apply.
  * @return 0 if successful, -1 otherwise.
  */
-int scope_configure_probe(enum probe_type type, struct probe_config *cfg);
+int scope_configure_probe(enum cg_probe_type type, struct probe_config *cfg);
 
 /**
  * Activates all attached probes on the scope so collection begins.
