@@ -27,6 +27,7 @@
 #include <asm/cacheflush.h>
 #include <linux/delay.h>
 #include <linux/string.h>
+#include <linux/limits.h>
 #include <linux/kallsyms.h>
 
 #include "arm64_defs.h"

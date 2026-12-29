@@ -25,6 +25,7 @@
 #include "probe_types.h"
 
 #include <linux/slab.h>
+#include <linux/limits.h>
 
 #include "cachegrab.h"
 
