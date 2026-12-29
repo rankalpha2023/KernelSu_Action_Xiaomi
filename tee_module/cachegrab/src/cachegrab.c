@@ -28,6 +28,7 @@
 #include <linux/device.h>
 #include <linux/fs.h>
 #include <linux/kernel.h>
+#include <linux/kprobes.h>
 #include <linux/module.h>
 
 #include "cachegrab_ioctl.h"
@@ -36,6 +37,19 @@
 
 MODULE_AUTHOR("Keegan Ryan");
 MODULE_LICENSE("GPL");
+
+unsigned long (*cg_kallsyms_lookup_name)(const char *name);
+static struct kprobe cg_kln_kp = { .symbol_name = "kallsyms_lookup_name" };
+
+static int cg_resolve_kln(void)
+{
+	int ret = register_kprobe(&cg_kln_kp);
+	if (ret < 0)
+		return ret;
+	cg_kallsyms_lookup_name = (unsigned long (*)(const char *))cg_kln_kp.addr;
+	unregister_kprobe(&cg_kln_kp);
+	return cg_kallsyms_lookup_name ? 0 : -ENOENT;
+}
 
 static unsigned int cachegrab_major = 0;
 static struct cdev cachegrab_cdev;
@@ -80,6 +94,12 @@ int init_module()
 	int err;
 	dev_t dev;
 	struct device *device = NULL;
+
+	err = cg_resolve_kln();
+	if (err < 0) {
+		ERR("Failed to resolve kallsyms_lookup_name");
+		return err;
+	}
 
 	err = init_components();
 	if (err < 0) {

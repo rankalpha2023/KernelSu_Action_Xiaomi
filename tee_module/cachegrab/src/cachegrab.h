@@ -36,6 +36,8 @@
 #define ERR(fmt, ...) KLOG(KERN_ERR, fmt, ##__VA_ARGS__)
 #define WARNING(fmt, ...) KLOG(KERN_WARNING, fmt, ##__VA_ARGS__)
 
+extern unsigned long (*cg_kallsyms_lookup_name)(const char *name);
+
 enum CGState {
 	CG_OK = 0,		//!< Operation successful
 	CG_BAD_ARG,		//!< Error in arguments

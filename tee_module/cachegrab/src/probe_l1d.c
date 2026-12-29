@@ -48,19 +48,11 @@ enum CGState probe_l1d_attach(struct probe_l1d *p, int cpu,
 
 	// We use _text as a reference since it is likely to be the
 	// beginning of a large number of physically contiguous pages
-	{
-		unsigned long (*kln)(const char *) = NULL;
-		static struct kprobe kp = { .symbol_name = "kallsyms_lookup_name" };
-		if (register_kprobe(&kp) == 0) {
-			kln = (unsigned long (*)(const char *))kp.addr;
-			unregister_kprobe(&kp);
-		}
-		if (!kln) {
-			WARNING("Unable to resolve kallsyms_lookup_name");
-			return CG_INTERNAL_ERR;
-		}
-		p->kernel_code_base = (u8 *) kln("_stext");
+	if (!cg_kallsyms_lookup_name) {
+		WARNING("Unable to resolve kallsyms_lookup_name");
+		return CG_INTERNAL_ERR;
 	}
+	p->kernel_code_base = (u8 *) cg_kallsyms_lookup_name("_stext");
 	if (p->kernel_code_base == NULL) {
 		WARNING("Unable to locate start of kernel code");
 		return CG_INTERNAL_ERR;
