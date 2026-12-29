@@ -25,6 +25,7 @@
 #include "cachegrab_ioctl.h"
 
 #include <asm/uaccess.h>
+#include <linux/slab.h>
 
 #include "cachegrab.h"
 #include "scope.h"
@@ -203,18 +204,31 @@ long scope_flush_ioctl(void)
 long scope_retrieve_ioctl(void __user * p)
 {
 	struct arg_scope_retrieve arg;
+	u8 *kbuf;
+	int ret = CG_OK;
+
 	if (copy_from_user(&arg, p, sizeof(arg)) != 0)
 		return CG_PERM;
 
 	if (!access_ok(VERIFY_WRITE, arg.buf, arg.len))
 		return CG_PERM;
 
-	scope_retrieve(arg.buf, &arg.len);
+	if (arg.len == 0)
+		return CG_OK;
+
+	kbuf = kmalloc(arg.len, GFP_KERNEL);
+	if (kbuf == NULL)
+		return CG_NO_MEM;
+
+	scope_retrieve(kbuf, &arg.len);
+	if (copy_to_user(arg.buf, kbuf, arg.len) != 0)
+		ret = CG_PERM;
+	kfree(kbuf);
 
 	if (copy_to_user(p, &arg, sizeof(arg)) != 0)
 		return CG_PERM;
 
-	return CG_OK;
+	return ret;
 }
 
 long scope_sample_desc_ioctl(void __user * p)
