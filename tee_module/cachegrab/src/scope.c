@@ -119,6 +119,10 @@ enum CGState scope_attach_probe(enum cg_probe_type t, struct cache_shape *sh)
 {
 	int ret;
 
+	if (!list_empty(&prepared_samples) || !list_empty(&collected_samples)) {
+		INFO("Cannot attach while samples are pending.");
+		return CG_BAD_ARG;
+	}
 	if (!s.created) {
 		INFO("Scope not created.");
 		return CG_SCOPE_NOT_CONNECTED;
@@ -150,6 +154,10 @@ enum CGState scope_attach_probe(enum cg_probe_type t, struct cache_shape *sh)
 
 void scope_detach_probe(enum cg_probe_type type)
 {
+	if (!list_empty(&prepared_samples) || !list_empty(&collected_samples)) {
+		INFO("Cannot detach while samples are pending.");
+		return;
+	}
 	if (!s.created) {
 		INFO("Scope not created.");
 		return;

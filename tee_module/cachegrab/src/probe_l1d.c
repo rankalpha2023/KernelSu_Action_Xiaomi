@@ -27,6 +27,7 @@
 #include <linux/delay.h>
 #include <linux/kallsyms.h>
 #include <linux/kprobes.h>
+#include <linux/string.h>
 
 #include "arm64_defs.h"
 #include "cachegrab.h"
@@ -45,6 +46,10 @@ enum CGState probe_l1d_attach(struct probe_l1d *p, int cpu,
 
 	if (p->base.attached)
 		return CG_PROBE_ALREADY_CONNECTED;
+
+	if (s == NULL)
+		return CG_BAD_ARG;
+	memcpy(&p->base.cache_shape, s, sizeof(p->base.cache_shape));
 
 	// We use _text as a reference since it is likely to be the
 	// beginning of a large number of physically contiguous pages
