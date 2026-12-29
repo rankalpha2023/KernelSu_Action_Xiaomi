@@ -27,6 +27,7 @@
 #include <linux/delay.h>
 #include <linux/list.h>
 #include <linux/slab.h>
+#include <linux/cpu.h>
 
 #include "probes.h"
 
@@ -79,6 +80,8 @@ void scope_get_config(struct scope_configuration *cfg)
 
 enum CGState scope_create(int target_cpu)
 {
+	if (target_cpu < 0 || target_cpu >= nr_cpu_ids || !cpu_online(target_cpu))
+		return CG_BAD_ARG;
 	if (s.created) {
 		INFO("Scope already created.");
 		return CG_SCOPE_ALREADY_CONNECTED;
@@ -200,6 +203,10 @@ int scope_configure_probe(enum cg_probe_type type, struct probe_config *cfg)
 {
 	int ret;
 
+	if (!list_empty(&prepared_samples) || !list_empty(&collected_samples)) {
+		INFO("Cannot configure while samples are pending.");
+		return -1;
+	}
 	if (!s.created) {
 		INFO("Scope not created.");
 		return -1;
@@ -282,6 +289,9 @@ unsigned int scope_prepare(unsigned int max_samples)
 	struct scope_sample_description d;
 	size_t sz;
 
+	if (max_samples > 16384)
+		max_samples = 16384;
+
 	// Remove any existing samples so we have a clean slate to work with.
 	scope_flush();
 
@@ -316,6 +326,10 @@ unsigned int scope_collect(unsigned int delay, unsigned int timeout)
 	DEBUG("Starting to collect.");
 	if (list_empty(&prepared_samples))
 		return 0;
+	if (cpu < 0 || cpu >= nr_cpu_ids || !cpu_online(cpu))
+		return 0;
+	if (timeout > (1u << 20))
+		timeout = 1u << 20;
 
 	samp = list_first_entry(&prepared_samples, struct scope_sample, list);
 	while (!samp->collected) {
@@ -323,13 +337,15 @@ unsigned int scope_collect(unsigned int delay, unsigned int timeout)
 			DEBUG("Timeout.");
 			return 0;
 		}
-		smp_call_function_single(cpu, probes_collect, samp, true);
+		if (smp_call_function_single(cpu, probes_collect, samp, true) != 0)
+			return 0;
 		ndelay(delay);
 	}
 
 	list_for_each_safe(cur, next, &prepared_samples) {
 		samp = list_entry(cur, struct scope_sample, list);
-		smp_call_function_single(cpu, probes_collect, samp, true);
+		if (smp_call_function_single(cpu, probes_collect, samp, true) != 0)
+			break;
 		if (samp->collected) {
 			list_del(cur);
 			list_add_tail(cur, &collected_samples);

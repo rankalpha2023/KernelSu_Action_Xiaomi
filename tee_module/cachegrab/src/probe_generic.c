@@ -48,10 +48,26 @@ enum CGState probe_generic_attach(struct probe *p, struct probe_params *params)
 	if (p->attached)
 		return CG_PROBE_ALREADY_CONNECTED;
 
+	if (params->cache_shape == NULL)
+		return CG_BAD_ARG;
+	if (params->cache_shape->num_sets == 0 ||
+	    params->cache_shape->num_sets > 4096 ||
+	    params->cache_shape->associativity == 0 ||
+	    params->cache_shape->associativity > 64 ||
+	    params->cache_shape->line_size < 8 ||
+	    params->cache_shape->line_size > 256 ||
+	    (params->cache_shape->line_size % 4) != 0)
+		return CG_BAD_ARG;
+	if (params->cache_shape->associativity >
+	    (SIZE_MAX - 1) / params->cache_shape->num_sets)
+		return CG_BAD_ARG;
+
 	// Handle cache related steps
 	memcpy(&p->cache_shape, params->cache_shape, sizeof(p->cache_shape));
 	num_sets = p->cache_shape.num_sets;
-	meas_cnt = p->cache_shape.associativity * num_sets + 1;
+	meas_cnt = (size_t)p->cache_shape.associativity * num_sets + 1;
+	if (meas_cnt > (1u << 20))
+		return CG_BAD_ARG;
 	DEBUG("This probe has count %zu", meas_cnt);
 	p->raw_buf = (u64 *) kmalloc(meas_cnt * sizeof(u64), GFP_KERNEL);
 	if (p->raw_buf == NULL)
@@ -150,9 +166,18 @@ int is_probe_activated(struct probe *p)
 
 int probe_generic_activate(struct probe *p)
 {
+	int idx;
+
+	if (!p->attached || !p->pevent)
+		return -1;
 	perf_event_enable(p->pevent);
-	INFO("counter index is %d", p->pevent->hw.idx);
-	p->pmu_idx = p->pevent->hw.idx;
+	idx = p->pevent->hw.idx;
+	if (idx <= 0) {
+		WARNING("Invalid PMU counter index %d", idx);
+		perf_event_disable(p->pevent);
+		return -1;
+	}
+	p->pmu_idx = idx;
 	p->activated = true;
 	return 0;
 }

@@ -26,6 +26,7 @@
 
 #include <asm/cacheflush.h>
 #include <linux/delay.h>
+#include <linux/string.h>
 #include <linux/kallsyms.h>
 
 #include "arm64_defs.h"
@@ -57,10 +58,20 @@ enum CGState probe_btb_attach(struct probe_btb *p, int cpu,
 		INFO("BTB Line size must be at least 16 to fit entire gadget.");
 		return CG_BAD_ARG;
 	}
+	if (s->num_sets == 0 || s->num_sets > 4096 ||
+	    s->associativity == 0 || s->associativity > 64 ||
+	    s->line_size < 8 || s->line_size > 256 ||
+	    (s->line_size % 4) != 0)
+		return CG_BAD_ARG;
+	if ((size_t)(s->associativity + 1) > SIZE_MAX / s->num_sets / s->line_size)
+		return CG_BAD_ARG;
+	memcpy(&p->base.cache_shape, s, sizeof(p->base.cache_shape));
 	// Add 1 to way so that we can move around a smaller buffer at any
 	// set offset. E.G. if set_start is nsets - 1, then just shift
 	// everything over.
-	mem_needed = s->num_sets * (s->associativity + 1) * s->line_size;
+	mem_needed = (size_t)s->num_sets * (s->associativity + 1) * s->line_size;
+	if (mem_needed > (64u << 20))
+		return CG_BAD_ARG;
 	if (s->line_size - 16 == 0)
 		// Make room for return if needed
 		mem_needed += 4;

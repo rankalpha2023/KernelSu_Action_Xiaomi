@@ -49,7 +49,6 @@ inline void probes_collect_generic(struct probe *p)
 {
 	u64 val;
 	u64 ctr = ARMV8_IDX_TO_COUNTER(p->pmu_idx);
-	INFO("collect ctr=%llu pmu_idx=%d", ctr, p->pmu_idx);
 	asm volatile ("msr pmselr_el0, %0"::"r" (ctr));
 	isb();
 	asm volatile ("mrs %0, pmxevcntr_el0":"=r" (val));

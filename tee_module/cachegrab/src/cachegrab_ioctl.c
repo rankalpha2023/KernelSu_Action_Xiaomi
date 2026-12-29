@@ -31,6 +31,8 @@
 #include "scope.h"
 #include "probe_types.h"
 
+static long cachegrab_ioctl_unlocked(unsigned int cmd, unsigned long arg);
+
 enum cg_probe_type get_probe_type(enum arg_probe_type p)
 {
 	switch (p) {
@@ -65,7 +67,7 @@ long probe_attach_ioctl(void __user * p)
 long probe_detach_ioctl(void __user * p)
 {
 	enum cg_probe_type type;
-	struct arg_probe_configure arg;
+	struct arg_probe_detach arg;
 	if (copy_from_user(&arg, p, sizeof(arg)) != 0)
 		return CG_PERM;
 
@@ -215,6 +217,8 @@ long scope_retrieve_ioctl(void __user * p)
 
 	if (arg.len == 0)
 		return CG_OK;
+	if (arg.len > (16u << 20))
+		return CG_BAD_ARG;
 
 	kbuf = kmalloc(arg.len, GFP_KERNEL);
 	if (kbuf == NULL)
@@ -256,7 +260,19 @@ long scope_sample_count_ioctl(void)
 	return (long)scope_sample_count();
 }
 
+static DEFINE_MUTEX(cachegrab_lock);
+
 long cachegrab_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	long ret;
+
+	mutex_lock(&cachegrab_lock);
+	ret = cachegrab_ioctl_unlocked(cmd, arg);
+	mutex_unlock(&cachegrab_lock);
+	return ret;
+}
+
+static long cachegrab_ioctl_unlocked(unsigned int cmd, unsigned long arg)
 {
 	switch (cmd) {
 	case CG_PROBE_ATTACH:

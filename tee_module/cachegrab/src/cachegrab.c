@@ -55,7 +55,8 @@ static unsigned int cachegrab_major = 0;
 static struct cdev cachegrab_cdev;
 static struct class *cachegrab_class = NULL;
 
-struct file_operations fops = {
+static const struct file_operations fops = {
+	.owner = THIS_MODULE,
 	.unlocked_ioctl = cachegrab_ioctl,
 };
 
@@ -110,7 +111,7 @@ int init_module()
 	err = alloc_chrdev_region(&dev, 0, 1, DEVICE_NAME);
 	if (err < 0) {
 		ERR("Failed to allocate chrdev region.");
-		return err;
+		goto fail_components;
 	}
 	cachegrab_major = MAJOR(dev);
 	DEBUG("Major number is %d", cachegrab_major);
@@ -119,40 +120,48 @@ int init_module()
 	if (IS_ERR(cachegrab_class)) {
 		ERR("Failed to create class.");
 		err = PTR_ERR(cachegrab_class);
-		goto bad;
+		cachegrab_class = NULL;
+		goto fail_region;
 	}
 
 	cdev_init(&cachegrab_cdev, &fops);
 	err = cdev_add(&cachegrab_cdev, dev, 1);
 	if (err < 0) {
 		WARNING("Failed to add character device.");
-		goto bad;
+		goto fail_class;
 	}
 
 	device = device_create(cachegrab_class, NULL, dev, NULL, DEVICE_NAME);
 	if (IS_ERR(device)) {
 		ERR("Failed to create device");
 		err = PTR_ERR(device);
-		goto bad;
+		goto fail_cdev;
 	}
 
 	DEBUG("Ready to go");
 
 	return 0;
- bad:
-	if (cachegrab_class)
-		class_destroy(cachegrab_class);
 
+fail_cdev:
 	cdev_del(&cachegrab_cdev);
+fail_class:
+	class_destroy(cachegrab_class);
+	cachegrab_class = NULL;
+fail_region:
 	unregister_chrdev_region(dev, 1);
+fail_components:
+	term_components();
 	return err;
 }
 
 void cleanup_module()
 {
 	dev_t devno = MKDEV(cachegrab_major, 0);
-	device_destroy(cachegrab_class, devno);
-	class_destroy(cachegrab_class);
+	if (cachegrab_class) {
+		device_destroy(cachegrab_class, devno);
+		class_destroy(cachegrab_class);
+		cachegrab_class = NULL;
+	}
 	cdev_del(&cachegrab_cdev);
 	unregister_chrdev_region(devno, 1);
 
