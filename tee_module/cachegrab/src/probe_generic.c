@@ -151,7 +151,7 @@ int is_probe_activated(struct probe *p)
 int probe_generic_activate(struct probe *p)
 {
 	perf_event_enable(p->pevent);
-	DEBUG("counter index is %d", p->pevent->hw.idx);
+	INFO("counter index is %d", p->pevent->hw.idx);
 	p->pmu_idx = p->pevent->hw.idx;
 	p->activated = true;
 	return 0;
