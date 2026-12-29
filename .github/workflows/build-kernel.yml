@@ -259,6 +259,7 @@ jobs:
        fi
 
     - name: Compile hardware-breakpoint
+      continue-on-error: true
       run: |
         sudo apt-get install -y bear
         cd $GITHUB_WORKSPACE/kernel_workspace
@@ -333,7 +334,7 @@ jobs:
 
     - name: Upload hw_break.ko
       if: env.MAKE_HW_BREAK_KO_IS_OK == 'true'
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v4
       with:
         name: hw_break.ko
         path: kernel_workspace/hardware-breakpoint/hw_break.ko
