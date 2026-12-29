@@ -59,7 +59,7 @@ enum CGState probe_l1d_attach(struct probe_l1d *p, int cpu,
 			WARNING("Unable to resolve kallsyms_lookup_name");
 			return CG_INTERNAL_ERR;
 		}
-		p->kernel_code_base = (u8 *) kln("_text");
+		p->kernel_code_base = (u8 *) kln("_stext");
 	}
 	if (p->kernel_code_base == NULL) {
 		WARNING("Unable to locate start of kernel code");
