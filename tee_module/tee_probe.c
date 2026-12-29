@@ -1,12 +1,10 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/init.h>
-#include <linux/version.h>
 
 static int __init tee_probe_init(void)
 {
-    pr_info("tee_probe: hello from module, kernel=%s, vermagic=%s\n",
-            UTS_RELEASE, VERMAGIC_STRING);
+    pr_info("tee_probe: hello from module\n");
     return 0;
 }
 
