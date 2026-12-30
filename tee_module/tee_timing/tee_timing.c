@@ -290,6 +290,15 @@ static u32 tt_get_app_id(void)
 	return *(u32 *)((char *)tt_handle->dev + 8);
 }
 
+/* client.sb_virt at dev+40, client.sb_phys at dev+48 (64-bit layout). */
+static phys_addr_t tt_sbuf_phys(void *p)
+{
+	u8 *sb_virt = *(u8 **)((char *)tt_handle->dev + 40);
+	phys_addr_t sb_phys = *(phys_addr_t *)((char *)tt_handle->dev + 48);
+
+	return sb_phys + (phys_addr_t)((u8 *)p - sb_virt);
+}
+
 static int tt_ta_start(void)
 {
 	int ret;
@@ -340,9 +349,9 @@ static int tt_send(u8 *req, u32 req_len, u8 *resp, u32 resp_len, u32 mode,
 
 		desc.arginfo = TT_QSAPP_SEND_DATA_ARGINFO;
 		desc.args[0] = tt_app_id;
-		desc.args[1] = virt_to_phys(req);
+		desc.args[1] = tt_sbuf_phys(req);
 		desc.args[2] = req_len;
-		desc.args[3] = virt_to_phys(resp);
+		desc.args[3] = tt_sbuf_phys(resp);
 		desc.args[4] = resp_len;
 		t0 = tt_cntvct();
 		ret = scm_call2(TT_QSAPP_SEND_DATA_ID, &desc);
@@ -359,7 +368,7 @@ static int tt_send(u8 *req, u32 req_len, u8 *resp, u32 resp_len, u32 mode,
 
 		if (resp_len > maxlen)
 			resp_len = maxlen;
-		ea[0] = virt_to_phys(resp);
+		ea[0] = tt_sbuf_phys(resp);
 		ea[1] = resp_len;
 		ea[2] = 0;
 		ea[3] = 0;
