@@ -322,8 +322,13 @@ static int tt_ta_start(void)
 
 static void tt_ta_stop(void)
 {
-	if (tt_handle)
-		qseecom_shutdown_app(&tt_handle);
+	if (tt_handle) {
+		int ret = qseecom_shutdown_app(&tt_handle);
+
+		if (ret)
+			pr_warn("tee_timing: qseecom_shutdown_app failed %d\n",
+				ret);
+	}
 	tt_handle = NULL;
 	tt_app_id = 0;
 	tt_keyblob_len = 0;
@@ -376,10 +381,12 @@ static int tt_send(u8 *req, u32 req_len, u8 *resp, u32 resp_len, u32 mode,
 		local_irq_save(flags);
 		preempt_disable();
 		t0 = tt_cntvct();
-		tt_raw_smc(TT_QSAPP_SEND_DATA_ID | TT_SMC64_MASK,
-			   TT_QSAPP_SEND_DATA_ARGINFO, tt_app_id,
-			   virt_to_phys(req), req_len,
-			   virt_to_phys(extra), &r0, &r1, &r2, &r3);
+		do {
+			tt_raw_smc(TT_QSAPP_SEND_DATA_ID | TT_SMC64_MASK,
+				   TT_QSAPP_SEND_DATA_ARGINFO, tt_app_id,
+				   virt_to_phys(req), req_len,
+				   virt_to_phys(extra), &r0, &r1, &r2, &r3);
+		} while (r0 == 1);
 		t1 = tt_cntvct();
 		preempt_enable();
 		local_irq_restore(flags);
@@ -442,11 +449,18 @@ static long tt_ioctl_km_run(struct tt_km_arg *arg)
 		goto out;
 	}
 	tt_keyblob_len = tt_get32(resp + 12);
-	if (tt_keyblob_len == 0 || tt_keyblob_len > sizeof(tt_keyblob)) {
-		ret = -EINVAL;
-		goto out;
+	{
+		u32 boff = tt_get32(resp + 8);
+
+		if (tt_keyblob_len == 0 ||
+		    tt_keyblob_len > sizeof(tt_keyblob) ||
+		    boff > TT_KM_SBUF_SIZE - ro ||
+		    tt_keyblob_len > TT_KM_SBUF_SIZE - ro - boff) {
+			ret = -EINVAL;
+			goto out;
+		}
+		memcpy(tt_keyblob, resp + boff, tt_keyblob_len);
 	}
-	memcpy(tt_keyblob, resp + tt_get32(resp + 8), tt_keyblob_len);
 
 	for (i = 0; i < arg->count; i++) {
 		u64 hd, tb, tf;
@@ -541,9 +555,11 @@ static long tt_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case TT_IOC_INFO: {
 		struct tt_info_arg a = {0};
 
+		mutex_lock(&tt_lock);
 		a.cntfrq = tt_cntfrq();
 		a.loaded = tt_handle ? 1 : 0;
 		a.app_id = tt_app_id;
+		mutex_unlock(&tt_lock);
 		if (copy_to_user(uarg, &a, sizeof(a)))
 			return -EFAULT;
 		return 0;
