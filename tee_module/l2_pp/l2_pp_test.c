@@ -9,7 +9,9 @@
  *                    : victim (CPU4) reload timing while attacker (CPU5)
  *                      accesses the eviction set (cross-core eviction test)
  *
- * Timing: clock_gettime(CLOCK_MONOTONIC) (vDSO).
+ * Timing uses clock_gettime(CLOCK_MONOTONIC) (vDSO, ~20-30ns overhead per
+ * call on this device), so the absolute numbers include that overhead; use
+ * relative comparisons.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -39,36 +41,46 @@ static void pin_cpu(int cpu){
     cpu_set_t s; CPU_ZERO(&s); CPU_SET(cpu,&s);
     if (sched_setaffinity(0,sizeof(s),&s)) perror("affinity");
 }
-static int cmpu64(const void *a,const void *b){
-    uint64_t x=*(const uint64_t*)a,y=*(const uint64_t*)b; return x<y?-1:x>y?1:0;
-}
+static size_t gcd_u(size_t a, size_t b){ while (b){ size_t t=a%b; a=b; b=t; } return a; }
 
-/* sequential access timing over `bytes` with `stride` */
+/* true pointer-chase over a buffer with `stride` (no sequential prefetch) */
 static double chase_ns(uint8_t *buf, size_t bytes, size_t stride, int iters)
 {
-	size_t n = bytes / stride;
-	volatile uint8_t sink = 0;
-	uint64_t t0, t1;
+    size_t n = bytes / stride;
+    size_t *next;
+    size_t i, cur = 0, A;
+    volatile uint8_t sink = 0;
+    uint64_t t0, t1;
 
-	if (n < 4)
-		return -1;
-	t0 = now_ns();
-	for (int i = 0; i < iters; i++)
-		for (size_t j = 0; j < n; j++)
-			sink ^= buf[j * stride];
-	t1 = now_ns();
-	(void)sink;
-	return (double)(t1 - t0) / ((double)iters * n);
+    if (n < 4) return -1;
+    next = malloc(n * sizeof(size_t));
+    if (!next) return -1;
+    for (A = 3; A < n; A += 2) if (gcd_u(A, n) == 1) break;
+    if (A >= n) A = 1;
+    for (i = 0; i < n; i++) next[i] = (i * A + (n / 3 + 1)) % n;
+    /* warm-up */
+    for (i = 0; i < n; i++) cur = next[cur];
+    t0 = now_ns();
+    for (int it = 0; it < iters; it++) {
+        for (i = 0; i < n; i++) {
+            cur = next[cur];
+            sink ^= buf[cur * stride];
+        }
+    }
+    t1 = now_ns();
+    (void)sink;
+    free(next);
+    return (double)(t1 - t0) / ((double)iters * n);
 }
 
 static int do_geom(int fd, uint8_t *buf, uint64_t phys, size_t size){
-    (void)phys;
     size_t sizes[] = {64*1024, 128*1024, 256*1024, 512*1024, 1024*1024, 2*1024*1024, 4*1024*1024};
+    (void)fd; (void)phys;
     for (size_t k=0;k<sizeof(sizes)/sizeof(sizes[0]);k++){
         if (sizes[k] > size) break;
-        /* sequential access with 64B stride */
         double ns = chase_ns(buf, sizes[k], 64, 50);
-        printf("ws=%zuKB stride=64B per_access=%.2fns\n", sizes[k]/1024, ns);
+        printf("ws=%zuKB stride=64B per_access=%.2fns (pointer-chase, clock_gettime overhead included)\n",
+               sizes[k]/1024, ns);
     }
     return 0;
 }
@@ -92,21 +104,18 @@ static void evict_probe(uint8_t *buf, size_t size, size_t stride, int n){
         cand[i] = (volatile uint8_t*)(buf+off);
     }
     if (nc < 2) return;
-    /* warm target */
     (void)*target;
     uint64_t sum_after=0, sum_no=0;
     int trials=200;
     for (int t=0;t<trials;t++){
-        /* baseline: no eviction */
         (void)*target;
         uint64_t a = reload_ns(target);
-        /* with candidate accesses */
         (void)*target;
         for (int i=0;i<nc;i++) (void)*cand[i];
         uint64_t b = reload_ns(target);
         sum_no += a; sum_after += b;
     }
-    printf("stride=%zu nc=%d reload_no=%llu ns reload_after=%llu ns\n",
+    printf("stride=%zu nc=%d reload_no=%llu ns reload_after=%llu ns (baseline/no-eviction vs after candidate access)\n",
            stride, nc,
            (unsigned long long)(sum_no/trials),
            (unsigned long long)(sum_after/trials));
@@ -140,11 +149,11 @@ int main(int argc, char **argv){
     if (fd<0){ perror("open"); return 1; }
     struct l2pp_alloc_arg a; memset(&a,0,sizeof(a));
     a.size = (uint64_t)mb*1024*1024;
-    if (ioctl(fd, L2PP_IOC_ALLOC, &a)){ perror("alloc"); return 1; }
+    if (ioctl(fd, L2PP_IOC_ALLOC, &a)){ perror("alloc"); close(fd); return 1; }
     printf("alloc size=%llu phys=0x%llx order=%u\n",
            (unsigned long long)a.size_out,(unsigned long long)a.phys,a.order);
     uint8_t *buf = mmap(NULL, a.size_out, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
-    if (buf==MAP_FAILED){ perror("mmap"); return 1; }
+    if (buf==MAP_FAILED){ perror("mmap"); ioctl(fd, L2PP_IOC_FREE); close(fd); return 1; }
     memset(buf, 0x5a, a.size_out);
 
     if (!strcmp(mode,"geom")){
@@ -154,9 +163,14 @@ int main(int argc, char **argv){
         for (size_t i=0;i<sizeof(strides)/sizeof(strides[0]);i++)
             evict_probe(buf, a.size_out, strides[i], 32);
     } else if (!strcmp(mode,"autolock")){
+        /* clamp nc so that (nc)*stride stays inside the buffer */
+        if (stride == 0 || stride >= a.size_out) { printf("bad stride\n"); goto out; }
+        if ((size_t)nc > (a.size_out / stride) - 1) nc = (int)(a.size_out / stride) - 1;
+        if (nc < 1) { printf("bad count\n"); goto out; }
         g_buf=buf; g_size=a.size_out; g_stride=stride; g_nc=nc;
         pin_cpu(5);
-        pthread_t th; pthread_create(&th,NULL,victim_thread,NULL);
+        pthread_t th;
+        if (pthread_create(&th,NULL,victim_thread,NULL)) { perror("pthread_create"); goto out; }
         usleep(100000);
         volatile uint8_t *target = (volatile uint8_t*)buf;
         uint64_t t0=now_ns();
@@ -166,12 +180,13 @@ int main(int argc, char **argv){
         }
         uint64_t t1=now_ns();
         stop_flag=1; pthread_join(th,NULL);
-        printf("attacker loop %.1fms; victim avg reload=%llu ns n=%d\n",
-               (t1-t0)/1e6,
+        printf("attacker loop %.1fms nc=%d stride=%zu; victim avg reload=%llu ns n=%d\n",
+               (t1-t0)/1e6, nc, stride,
                (unsigned long long)(g_victim_n?g_victim_sum/g_victim_n:0), g_victim_n);
     } else {
         printf("unknown mode\n");
     }
+out:
     munmap(buf, a.size_out);
     ioctl(fd, L2PP_IOC_FREE);
     close(fd);

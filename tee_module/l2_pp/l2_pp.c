@@ -61,18 +61,24 @@ static int l2pp_mmap(struct file *f, struct vm_area_struct *vma)
 	unsigned long npages, i;
 	int ret;
 
-	if (!l2pp_pages)
+	if (vma->vm_pgoff != 0)
 		return -EINVAL;
-	if (sz > l2pp_size)
+	mutex_lock(&l2pp_lock);
+	if (!l2pp_pages || sz > l2pp_size) {
+		mutex_unlock(&l2pp_lock);
 		return -EINVAL;
-
+	}
 	npages = sz >> PAGE_SHIFT;
 	for (i = 0; i < npages; i++) {
 		ret = vm_insert_page(vma, vma->vm_start + (i << PAGE_SHIFT),
 				     l2pp_pages + i);
-		if (ret)
+		if (ret) {
+			mutex_unlock(&l2pp_lock);
 			return ret;
+		}
 	}
+	vma->vm_flags |= VM_DONTEXPAND;
+	mutex_unlock(&l2pp_lock);
 	return 0;
 }
 
@@ -81,67 +87,76 @@ static long l2pp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	void __user *uarg = (void __user *)arg;
 	long ret = 0;
 
-	mutex_lock(&l2pp_lock);
 	switch (cmd) {
 	case L2PP_IOC_ALLOC: {
 		struct l2pp_alloc_arg a;
 		unsigned int order;
 		u64 size;
 
-		if (copy_from_user(&a, uarg, sizeof(a))) {
-			ret = -EFAULT;
-			break;
-		}
+		if (copy_from_user(&a, uarg, sizeof(a)))
+			return -EFAULT;
+		if (a.size < PAGE_SIZE)
+			return -EINVAL;
+
+		mutex_lock(&l2pp_lock);
 		if (l2pp_pages) {
-			ret = -EBUSY;
-			break;
-		}
-		if (a.size < PAGE_SIZE) {
-			ret = -EINVAL;
-			break;
+			mutex_unlock(&l2pp_lock);
+			return -EBUSY;
 		}
 		order = get_order(a.size);
 		if (order > L2PP_MAX_ORDER)
 			order = L2PP_MAX_ORDER;
-		while (order > 0) {
-			l2pp_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO,
-						 order);
-			if (l2pp_pages)
+		for (;;) {
+			l2pp_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO |
+						 __GFP_COMP, order);
+			if (l2pp_pages || order == 0)
 				break;
 			order--;
 		}
 		if (!l2pp_pages) {
-			ret = -ENOMEM;
-			break;
+			mutex_unlock(&l2pp_lock);
+			return -ENOMEM;
 		}
 		l2pp_order = order;
 		size = PAGE_SIZE << order;
 		l2pp_size = size;
 		l2pp_phys = page_to_phys(l2pp_pages);
+		mutex_unlock(&l2pp_lock);
+
 		a.phys = l2pp_phys;
 		a.size_out = size;
 		a.order = order;
 		if (copy_to_user(uarg, &a, sizeof(a))) {
-			__free_pages(l2pp_pages, l2pp_order);
-			l2pp_pages = NULL;
-			l2pp_size = 0;
-			l2pp_phys = 0;
-			ret = -EFAULT;
+			mutex_lock(&l2pp_lock);
+			if (l2pp_pages) {
+				__free_pages(l2pp_pages, l2pp_order);
+				l2pp_pages = NULL;
+				l2pp_size = 0;
+				l2pp_phys = 0;
+			}
+			mutex_unlock(&l2pp_lock);
+			return -EFAULT;
 		}
 		break;
 	}
 	case L2PP_IOC_FREE:
+		mutex_lock(&l2pp_lock);
 		if (l2pp_pages) {
 			__free_pages(l2pp_pages, l2pp_order);
 			l2pp_pages = NULL;
 			l2pp_size = 0;
 			l2pp_phys = 0;
 		}
+		mutex_unlock(&l2pp_lock);
 		ret = 0;
 		break;
 	case L2PP_IOC_INFO: {
-		struct l2pp_info_arg a = { l2pp_phys, l2pp_size };
+		struct l2pp_info_arg a;
 
+		mutex_lock(&l2pp_lock);
+		a.phys = l2pp_phys;
+		a.size = l2pp_size;
+		mutex_unlock(&l2pp_lock);
 		if (copy_to_user(uarg, &a, sizeof(a)))
 			ret = -EFAULT;
 		break;
@@ -149,7 +164,6 @@ static long l2pp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	default:
 		ret = -ENOTTY;
 	}
-	mutex_unlock(&l2pp_lock);
 	return ret;
 }
 
