@@ -89,10 +89,6 @@ struct tt_info_arg {
 #define TT_QSAPP_SEND_DATA_ID	0x30000001
 /* 5 args: VAL, BUF_RW, VAL, BUF_RW, VAL -> nargs=5, types 0,2,0,2,0 */
 #define TT_QSAPP_SEND_DATA_ARGINFO	0x885
-/* TZ_OS_APP_LOOKUP (SCM_QSEEOS_FNID(1, 3)) */
-#define TT_APP_LOOKUP_ID	0x32000103
-/* 2 args: BUF_RW, VAL */
-#define TT_APP_LOOKUP_ARGINFO	0x22
 #define TT_SMC64_MASK		0x40000000
 #define TT_EXTRA_ARGS_OFF	0x9f80	/* inside handle->sbuf, 64B aligned */
 
@@ -280,25 +276,18 @@ static noinline int tt_raw_smc(u64 fnid, u64 arginfo, u64 a0, u64 a1, u64 a2,
 	return 0;
 }
 
-static int tt_lookup_app(void)
+/*
+ * The qseecom kernel handle's ->dev points to struct qseecom_dev_handle:
+ *   enum qseecom_client_handle_type type;   // 4 bytes
+ *   union { struct qseecom_client_handle client; ... };  // 8-byte aligned
+ *   struct qseecom_client_handle { u32 app_id; ... };
+ * so app_id sits at offset 8 of the dev struct.
+ */
+static u32 tt_get_app_id(void)
 {
-	struct scm_desc desc = {0};
-	u8 *buf = tt_handle->sbuf;
-	int ret;
-
-	memcpy(buf, tt_app_name, sizeof(tt_app_name));
-	desc.arginfo = TT_APP_LOOKUP_ARGINFO;
-	desc.args[0] = virt_to_phys(buf);
-	desc.args[1] = 11;
-	ret = scm_call2(TT_APP_LOOKUP_ID, &desc);
-	if (ret)
-		return ret;
-	if (desc.ret[0])
-		return -EINVAL;
-	tt_app_id = (u32)desc.ret[2];
-	if (!tt_app_id)
-		return -EINVAL;
-	return 0;
+	if (!tt_handle || !tt_handle->dev)
+		return 0;
+	return *(u32 *)((char *)tt_handle->dev + 8);
 }
 
 static int tt_ta_start(void)
@@ -420,9 +409,11 @@ static long tt_ioctl_km_run(struct tt_km_arg *arg)
 		goto out;
 
 	if (arg->mode == 1 || arg->mode == 2) {
-		ret = tt_lookup_app();
-		if (ret)
+		tt_app_id = tt_get_app_id();
+		if (!tt_app_id) {
+			ret = -EINVAL;
 			goto out;
+		}
 	}
 
 	out = kcalloc((size_t)arg->count * 2, sizeof(u64), GFP_KERNEL);
