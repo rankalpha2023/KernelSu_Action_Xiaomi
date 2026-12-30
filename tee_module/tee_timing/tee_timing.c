@@ -295,7 +295,12 @@ static phys_addr_t tt_sbuf_phys(void *p)
 {
 	u8 *sb_virt = *(u8 **)((char *)tt_handle->dev + 40);
 	phys_addr_t sb_phys = *(phys_addr_t *)((char *)tt_handle->dev + 48);
+	size_t sb_len = *(size_t *)((char *)tt_handle->dev + 56);
 
+	if ((u8 *)p < sb_virt || (u8 *)p >= sb_virt + sb_len) {
+		pr_warn("tee_timing: %p out of shared buffer range\n", p);
+		return 0;
+	}
 	return sb_phys + (phys_addr_t)((u8 *)p - sb_virt);
 }
 
@@ -353,6 +358,8 @@ static int tt_send(u8 *req, u32 req_len, u8 *resp, u32 resp_len, u32 mode,
 		desc.args[2] = req_len;
 		desc.args[3] = tt_sbuf_phys(resp);
 		desc.args[4] = resp_len;
+		if (!desc.args[1] || !desc.args[3])
+			return -EINVAL;
 		t0 = tt_cntvct();
 		ret = scm_call2(TT_QSAPP_SEND_DATA_ID, &desc);
 		t1 = tt_cntvct();
@@ -369,6 +376,8 @@ static int tt_send(u8 *req, u32 req_len, u8 *resp, u32 resp_len, u32 mode,
 		if (resp_len > maxlen)
 			resp_len = maxlen;
 		ea[0] = tt_sbuf_phys(resp);
+		if (!ea[0] || !tt_sbuf_phys(req) || !tt_sbuf_phys(extra))
+			return -EINVAL;
 		ea[1] = resp_len;
 		ea[2] = 0;
 		ea[3] = 0;
@@ -382,8 +391,8 @@ static int tt_send(u8 *req, u32 req_len, u8 *resp, u32 resp_len, u32 mode,
 		do {
 			tt_raw_smc(TT_QSAPP_SEND_DATA_ID | TT_SMC64_MASK,
 				   TT_QSAPP_SEND_DATA_ARGINFO, tt_app_id,
-				   virt_to_phys(req), req_len,
-				   virt_to_phys(extra), &r0, &r1, &r2, &r3);
+				   tt_sbuf_phys(req), req_len,
+				   tt_sbuf_phys(extra), &r0, &r1, &r2, &r3);
 		} while (r0 == 1);
 		t1 = tt_cntvct();
 		preempt_enable();
