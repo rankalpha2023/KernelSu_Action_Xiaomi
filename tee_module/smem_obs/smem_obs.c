@@ -224,6 +224,29 @@ static void smem_obs_read_hw_gates(void)
     }
 }
 
+static void smem_obs_read_warm_regs(void)
+{
+    void __iomem *p;
+    u32 r0, r1, r2;
+    int pred;
+
+    p = ioremap(0x161000UL, 0x1000UL);
+    if (!p) {
+        pr_err("smem_obs: ioremap 0x161000 failed\n");
+        return;
+    }
+
+    r0 = readl_relaxed(p + 0x00);
+    r1 = readl_relaxed(p + 0x20);
+    r2 = readl_relaxed(p + 0x24);
+    pred = (((r0 >> 4) & 7) != 0) &&
+           ((r1 & 0x67) != 0) &&
+           ((r2 & 7) == 6);
+    pr_err("smem_obs: warm regs 0x161000=0x%08x 0x161020=0x%08x 0x161024=0x%08x pred=%d\n",
+           r0, r1, r2, pred);
+    iounmap(p);
+}
+
 static int __init smem_obs_init(void)
 {
     pr_err("smem_obs: enter\n");
@@ -240,6 +263,7 @@ static int __init smem_obs_init(void)
     smem_obs_dump_toc();
     smem_obs_dump_global();
     smem_obs_read_hw_gates();
+    smem_obs_read_warm_regs();
     pr_err("smem_obs: read-only dump end\n");
     return 0;
 }
