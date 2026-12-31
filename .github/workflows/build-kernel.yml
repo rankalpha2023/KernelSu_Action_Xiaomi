@@ -273,6 +273,21 @@ jobs:
         name: tee_probe.ko
         path: tee_module/tee_probe.ko
 
+    - name: Compile smem_obs module
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+        export PATH=$GITHUB_WORKSPACE/kernel_workspace/clang-aosp/bin:$PATH
+        export KBUILD_BUILD_HOST=Github-Action
+        export KBUILD_BUILD_USER=$(echo ${{ github.actor }} | tr A-Z a-z)
+        make -j$(nproc --all) CC=clang O=out ARCH=${{ env.ARCH }} ${{ env.CUSTOM_CMDS }} ${{ env.EXTRA_CMDS }} ${{ env.GCC_64 }} ${{ env.GCC_32 }} CFLAGS_MODULE=-fno-pic M=$GITHUB_WORKSPACE/tee_module/smem_obs modules
+        ls -l $GITHUB_WORKSPACE/tee_module/smem_obs/smem_obs.ko
+
+    - name: Upload smem_obs.ko
+      uses: actions/upload-artifact@v4
+      with:
+        name: smem_obs.ko
+        path: tee_module/smem_obs/smem_obs.ko
+
     - name: Compile cachegrab module
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
