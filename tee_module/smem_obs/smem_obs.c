@@ -90,38 +90,21 @@ static void smem_obs_dump_toc(void)
         u16 host0 = readw_relaxed(e + 12);
         u16 host1 = readw_relaxed(e + 14);
         u32 cacheline = readl_relaxed(e + 16);
-        void __iomem *part;
-        u32 part_magic, part_host0, part_host1, part_size, free_uncached, free_cached;
 
         pr_err("smem_obs: toc[%u] offset=0x%x size=0x%x flags=0x%x host0=%u host1=%u cacheline=0x%x\n",
-                i, offset, size, flags, host0, host1, cacheline);
-
-        if (offset == 0U || size == 0U)
-            continue;
-        if ((offset & 0xfffU) != 0U || offset > SMEM_REGION_SIZE - 0x20U)
-            continue;
-
-        part = smem_base + offset;
-        part_magic = readl_relaxed(part);
-        part_host0 = readw_relaxed(part + 4);
-        part_host1 = readw_relaxed(part + 6);
-        part_size = readl_relaxed(part + 8);
-        free_uncached = readl_relaxed(part + 12);
-        free_cached = readl_relaxed(part + 16);
-
-        pr_err("smem_obs: part[%u] magic=0x%08x host0=%u host1=%u size=0x%x free_uncached=0x%x free_cached=0x%x\n",
-                i, part_magic, part_host0, part_host1, part_size,
-                free_uncached, free_cached);
+               i, offset, size, flags, host0, host1, cacheline);
     }
 }
 
 static int __init smem_obs_init(void)
 {
+    pr_err("smem_obs: enter\n");
     smem_base = ioremap_wc(SMEM_PHYS_BASE, SMEM_REGION_SIZE);
     if (!smem_base) {
         pr_err("smem_obs: ioremap failed\n");
         return -ENOMEM;
     }
+    pr_err("smem_obs: mapped\n");
 
     pr_err("smem_obs: read-only dump begin phys=0x%lx size=0x%lx\n",
             SMEM_PHYS_BASE, SMEM_REGION_SIZE);
