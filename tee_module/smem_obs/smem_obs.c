@@ -34,6 +34,9 @@
 #define SMEM_TOC_MAX_ENTRIES 32U
 
 static void __iomem *smem_base;
+static int mark;
+module_param(mark, int, 0);
+MODULE_PARM_DESC(mark, "write a test marker into unused item 0x25a payload area");
 
 static u64 smem_read64(void __iomem *p)
 {
@@ -141,6 +144,18 @@ static void smem_obs_dump_item25a(void __iomem *part, u32 part_size)
             pr_err("smem_obs: item25a payload marker=0x%x len=0x%llx\n",
                    readl_relaxed(payload),
                    (unsigned long long)smem_read64(payload + 8));
+            if (isize >= 0x1008)
+                pr_err("smem_obs: payload+1000=%08x payload+1004=%08x\n",
+                       readl_relaxed(payload + 0x1000),
+                       readl_relaxed(payload + 0x1004));
+            if (mark && isize >= 0x1010) {
+                pr_err("smem_obs: mark write begin at payload+1000\n");
+                writel_relaxed(0x41424344, payload + 0x1000);
+                writel_relaxed(0x5a5a5a5a, payload + 0x1004);
+                pr_err("smem_obs: mark write end readback=%08x %08x\n",
+                       readl_relaxed(payload + 0x1000),
+                       readl_relaxed(payload + 0x1004));
+            }
 
             dump_len = payload_len < 160 ? payload_len : 160;
             for (j = 0; j + 8 <= dump_len; j += 8)
