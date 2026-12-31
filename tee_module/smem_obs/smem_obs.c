@@ -39,7 +39,7 @@ module_param(mark, int, 0);
 MODULE_PARM_DESC(mark, "write a test marker into unused item 0x25a payload area");
 static int warmtest;
 module_param(warmtest, int, 0);
-MODULE_PARM_DESC(warmtest, "0=read-only, 1=0x161000 bits4..6, 2=0x161020, 3=0x161024 low3=6, 4=all; writes restored");
+MODULE_PARM_DESC(warmtest, "0=read-only, 1=0x161000 bits4..6, 2=0x161020, 3=0x161024 low3=6, 4=all, 5=0x161000=0x76, 6=5+0x161020=15, 7=6+0x161024=6; writes restored");
 
 static u64 smem_read64(void __iomem *p)
 {
@@ -267,37 +267,46 @@ static void smem_obs_read_warm_regs(void)
         w0 = r0;
         w1 = r1;
         w2 = r2;
-        if (warmtest == 1 || warmtest == 4) {
-            writel(r0 | 0x70U, p + 0x00);
+        a0 = r0;
+        a1 = r1;
+        a2 = r2;
+        if (warmtest == 1 || warmtest == 4 || warmtest >= 5) {
+            u32 v0 = (warmtest >= 5) ? 0x76U : (r0 | 0x70U);
+
+            writel(v0, p + 0x00);
             w0 = readl(p + 0x00);
             pr_err("smem_obs: warm write 0x161000=0x%08x readback=0x%08x\n",
-                   r0 | 0x70U, w0);
+                   v0, w0);
             writel(r0, p + 0x00);
             a0 = readl(p + 0x00);
             pr_err("smem_obs: warm restore 0x161000=0x%08x readback=0x%08x\n",
                    r0, a0);
         }
-        if (warmtest == 2 || warmtest == 4) {
-            writel(r1 | 0x0FU, p + 0x20);
+        if (warmtest == 2 || warmtest == 4 || warmtest >= 6) {
+            u32 v1 = r1 | 0x0FU;
+
+            writel(v1, p + 0x20);
             w1 = readl(p + 0x20);
             pr_err("smem_obs: warm write 0x161020=0x%08x readback=0x%08x\n",
-                   r1 | 0x0FU, w1);
+                   v1, w1);
             writel(r1, p + 0x20);
             a1 = readl(p + 0x20);
             pr_err("smem_obs: warm restore 0x161020=0x%08x readback=0x%08x\n",
                    r1, a1);
         }
-        if (warmtest == 3 || warmtest == 4) {
-            writel((r2 & ~7U) | 6U, p + 0x24);
+        if (warmtest == 3 || warmtest == 4 || warmtest >= 7) {
+            u32 v2 = (r2 & ~7U) | 6U;
+
+            writel(v2, p + 0x24);
             w2 = readl(p + 0x24);
             pr_err("smem_obs: warm write 0x161024=0x%08x readback=0x%08x\n",
-                   (r2 & ~7U) | 6U, w2);
+                   v2, w2);
             writel(r2, p + 0x24);
             a2 = readl(p + 0x24);
             pr_err("smem_obs: warm restore 0x161024=0x%08x readback=0x%08x\n",
                    r2, a2);
         }
-        if (warmtest == 4) {
+        if (warmtest == 4 || warmtest >= 6) {
             pred = (((w0 >> 4) & 7) != 0) &&
                    ((w1 & 0x67) != 0) &&
                    ((w2 & 7) == 6);
