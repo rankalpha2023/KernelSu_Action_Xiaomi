@@ -14,6 +14,7 @@
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/smp.h>
 #include <linux/types.h>
 
 #define SMEM_PHYS_BASE 0x86000000UL
@@ -195,6 +196,34 @@ static void smem_obs_dump_global(void)
     pr_err("smem_obs: no host0=0xfffe global entry found\n");
 }
 
+static void smem_obs_read_hw_gates(void)
+{
+    void __iomem *p;
+    u32 v;
+
+    pr_err("smem_obs: hw gate read cpu=%d\n", smp_processor_id());
+
+    p = ioremap(0x1fc8000UL, 0x1000UL);
+    if (!p) {
+        pr_err("smem_obs: ioremap 0x1fc8000 failed\n");
+    } else {
+        v = readl_relaxed(p);
+        pr_err("smem_obs: hw 0x1fc8000=0x%08x byte16_23=0x%02x\n",
+               v, (v >> 16) & 0xff);
+        iounmap(p);
+    }
+
+    p = ioremap(0x1fd4000UL, 0x1000UL);
+    if (!p) {
+        pr_err("smem_obs: ioremap 0x1fd4000 failed\n");
+    } else {
+        v = readl_relaxed(p + 0xc);
+        pr_err("smem_obs: hw 0x1fd400c=0x%08x bits2_3=0x%x\n",
+               v, (v >> 2) & 0x3);
+        iounmap(p);
+    }
+}
+
 static int __init smem_obs_init(void)
 {
     pr_err("smem_obs: enter\n");
@@ -210,6 +239,7 @@ static int __init smem_obs_init(void)
     smem_obs_dump_header();
     smem_obs_dump_toc();
     smem_obs_dump_global();
+    smem_obs_read_hw_gates();
     pr_err("smem_obs: read-only dump end\n");
     return 0;
 }
