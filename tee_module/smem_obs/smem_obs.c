@@ -34,6 +34,11 @@
 
 static void __iomem *smem_base;
 
+static u64 smem_read64(void __iomem *p)
+{
+    return (u64)readl_relaxed(p) | ((u64)readl_relaxed(p + 4) << 32);
+}
+
 static void smem_obs_dump_header(void)
 {
     u32 i;
@@ -96,6 +101,100 @@ static void smem_obs_dump_toc(void)
     }
 }
 
+static void smem_obs_dump_item25a(void __iomem *part, u32 part_size)
+{
+    void __iomem *p;
+    void __iomem *end;
+    u32 idx = 0;
+    u32 dump_len;
+    u32 j;
+    int found = 0;
+
+    p = part + 32;
+    end = part + part_size;
+
+    pr_err("smem_obs: global part header hdr_size=0x%x used=0x%x\n",
+           readl_relaxed(part + 12), readl_relaxed(part + 16));
+    for (j = 0; j < 8; j++)
+        pr_err("smem_obs: part+%02x=%016llx\n", j * 8,
+               (unsigned long long)smem_read64(part + j * 8));
+
+    while (p + 16 <= end && idx < 512) {
+        u16 magic = readw_relaxed(p);
+        u16 id = readw_relaxed(p + 2);
+        u32 isize = readl_relaxed(p + 4);
+        u16 pad = readw_relaxed(p + 8);
+        u32 step;
+
+        if (idx < 16 || id == 0x25a)
+            pr_err("smem_obs: item[%u] off=0x%x magic=0x%04x id=0x%04x size=0x%x pad=0x%x\n",
+                   idx, (u32)(p - part), magic, id, isize, pad);
+
+        if (magic == 0xa5a5 && id == 0x25a) {
+            void __iomem *payload = p + 16;
+            u32 payload_len = isize;
+
+            found = 1;
+            pr_err("smem_obs: item25a header off=0x%x isize=0x%x pad=0x%x\n",
+                   (u32)(p - part), isize, pad);
+            pr_err("smem_obs: item25a payload marker=0x%x len=0x%llx\n",
+                   readl_relaxed(payload),
+                   (unsigned long long)smem_read64(payload + 8));
+
+            dump_len = payload_len < 160 ? payload_len : 160;
+            for (j = 0; j + 8 <= dump_len; j += 8)
+                pr_err("smem_obs: payload+%02x=%016llx\n", j,
+                       (unsigned long long)smem_read64(payload + j));
+            break;
+        }
+
+        step = isize + 16;
+        if (isize == 0 || step < 16 || p + step <= p || p + step > end) {
+            pr_err("smem_obs: item scan stop at off=0x%x step=0x%x\n",
+                   (u32)(p - part), step);
+            break;
+        }
+        p += step;
+        idx++;
+    }
+
+    if (!found) {
+        pr_err("smem_obs: item 0x25a not found by sequential scan (items=%u)\n", idx);
+    }
+}
+
+static void smem_obs_dump_global(void)
+{
+    void __iomem *toc = smem_base + SMEM_TOC_OFFSET;
+    u32 magic, version, raw_entries, entries, i;
+
+    magic = readl_relaxed(toc);
+    version = readl_relaxed(toc + 4);
+    raw_entries = readl_relaxed(toc + 8);
+    if (magic != SMEM_TOC_MAGIC || version != 1U)
+        return;
+
+    entries = raw_entries;
+    if (entries > SMEM_TOC_MAX_ENTRIES)
+        entries = SMEM_TOC_MAX_ENTRIES;
+
+    for (i = 0; i < entries; i++) {
+        void __iomem *e = toc + SMEM_TOC_HEADER_SIZE + i * SMEM_TOC_ENTRY_SIZE;
+        u32 offset = readl_relaxed(e + 0);
+        u32 size = readl_relaxed(e + 4);
+        u16 host0 = readw_relaxed(e + 12);
+
+        if (host0 == 0xfffe) {
+            pr_err("smem_obs: global entry[%u] offset=0x%x size=0x%x\n",
+                   i, offset, size);
+            if (size >= 32 && offset + size <= SMEM_REGION_SIZE)
+                smem_obs_dump_item25a(smem_base + offset, size);
+            return;
+        }
+    }
+    pr_err("smem_obs: no host0=0xfffe global entry found\n");
+}
+
 static int __init smem_obs_init(void)
 {
     pr_err("smem_obs: enter\n");
@@ -110,6 +209,7 @@ static int __init smem_obs_init(void)
             SMEM_PHYS_BASE, SMEM_REGION_SIZE);
     smem_obs_dump_header();
     smem_obs_dump_toc();
+    smem_obs_dump_global();
     pr_err("smem_obs: read-only dump end\n");
     return 0;
 }
